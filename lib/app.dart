@@ -116,7 +116,10 @@ class _HelpdeskAppState extends State<HelpdeskApp> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           theme: AppTheme.light,
           routerConfig: router,
-          builder: (context, child) => _AppBackHandler(child: child!),
+          builder: (context, child) => AppBackHandler(
+            router: router,
+            child: child!,
+          ),
           locale: const Locale('id', 'ID'),
           supportedLocales: const [Locale('id', 'ID')],
           localizationsDelegates: const [
@@ -128,14 +131,18 @@ class _HelpdeskAppState extends State<HelpdeskApp> with WidgetsBindingObserver {
       );
 }
 
-class _AppBackHandler extends StatelessWidget {
-  const _AppBackHandler({required this.child});
+class AppBackHandler extends StatelessWidget {
+  const AppBackHandler({
+    super.key,
+    required this.router,
+    required this.child,
+  });
 
   final Widget child;
+  final GoRouter router;
 
   @override
   Widget build(BuildContext context) {
-    final router = GoRouter.of(context);
     final path = router.routeInformationProvider.value.uri.path;
     final isTab = {
       AppRoutes.employeeTickets,
@@ -168,10 +175,6 @@ class _AppBackHandler extends StatelessWidget {
         path == AppRoutes.resetPassword) {
       return;
     }
-    final auth = context.read<AuthProvider>();
-    final home = auth.user?.isAdmin == true
-        ? AppRoutes.adminHome
-        : AppRoutes.employeeHome;
     if ({
       AppRoutes.employeeTickets,
       AppRoutes.employeeProfile,
@@ -179,9 +182,11 @@ class _AppBackHandler extends StatelessWidget {
       AppRoutes.reports,
       AppRoutes.adminProfile,
     }.contains(path)) {
-      context.go(home);
-    } else if (GoRouter.of(context).canPop()) {
-      context.pop();
+      return;
+    }
+    final auth = context.read<AuthProvider>();
+    if (router.canPop()) {
+      router.pop();
     } else {
       context.go(
         auth.user?.isAdmin == true

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import '../../models/app_user.dart';
 import '../../models/ticket.dart';
 import '../../models/ticket_update.dart';
@@ -77,10 +79,27 @@ class LocalModelMapper {
         createdAt: _date(row['created_at']),
       );
 
-  static String profileToJson(AppUser user) => jsonEncode(user.toMap());
+  static String profileToJson(AppUser user) => jsonEncode({
+        'name': user.name,
+        'email': user.email,
+        'role': user.role,
+        'companyId': user.companyId,
+        'companyCode': user.companyCode,
+        'status': user.status,
+        'department': user.department,
+        'createdAt': _dateToIso8601Utc(user.createdAt),
+      });
 
-  static AppUser profileFromJson(String uid, String json) =>
-      AppUser.fromMap(uid, jsonDecode(json) as Map<String, dynamic>);
+  static AppUser profileFromJson(String uid, String json) {
+    final profile = Map<String, dynamic>.from(jsonDecode(json) as Map);
+    final createdAt = profile['createdAt'];
+    profile['createdAt'] = createdAt is String
+        ? DateTime.tryParse(createdAt)
+        : createdAt is Timestamp
+            ? createdAt.toDate()
+            : createdAt;
+    return AppUser.fromMap(uid, profile);
+  }
 
   static Map<String, Object?> outboxToRow(OutboxItem item) => {
         'local_id': item.localId,
@@ -91,7 +110,7 @@ class LocalModelMapper {
           OutboxActionType.cancel => 'batalkan_tiket',
         },
         'ticket_id': item.ticketId,
-        'payload': jsonEncode(item.payload),
+        'payload': jsonEncode(_jsonSafe(item.payload)),
         'created_at': item.createdAt.toIso8601String(),
         'status': item.status.name,
         'retry_count': item.retryCount,
@@ -119,4 +138,34 @@ class LocalModelMapper {
 
   static DateTime? _date(Object? value) =>
       value is String ? DateTime.tryParse(value) : null;
+
+  static String? _dateToIso8601Utc(Object? value) {
+    if (value == null) return null;
+    final date = switch (value) {
+      DateTime dateTime => dateTime,
+      Timestamp timestamp => timestamp.toDate(),
+      _ => throw ArgumentError.value(value, 'value', 'Expected a date value.'),
+    };
+    return date.toUtc().toIso8601String();
+  }
+
+  static Object? _jsonSafe(Object? value) {
+    if (value is DateTime || value is Timestamp) {
+      return _dateToIso8601Utc(value);
+    }
+    if (value is Map) {
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        if (entry.key is! String) {
+          throw ArgumentError.value(entry.key, 'key', 'Expected a string key.');
+        }
+        result[entry.key as String] = _jsonSafe(entry.value);
+      }
+      return result;
+    }
+    if (value is Iterable) {
+      return value.map(_jsonSafe).toList();
+    }
+    return value;
+  }
 }

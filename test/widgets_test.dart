@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:it_helpdesk_flutter/app.dart';
 import 'package:it_helpdesk_flutter/core/constants/app_constants.dart';
 import 'package:it_helpdesk_flutter/core/theme/app_theme.dart';
 import 'package:it_helpdesk_flutter/data/local/local_cache.dart';
@@ -18,6 +20,7 @@ import 'package:it_helpdesk_flutter/models/ticket_update.dart';
 import 'package:it_helpdesk_flutter/providers/auth_provider.dart';
 import 'package:it_helpdesk_flutter/providers/notification_provider.dart';
 import 'package:it_helpdesk_flutter/providers/ticket_provider.dart';
+import 'package:it_helpdesk_flutter/router.dart';
 import 'package:it_helpdesk_flutter/services/notification_service.dart';
 import 'package:it_helpdesk_flutter/services/ticket_service.dart';
 import 'package:it_helpdesk_flutter/services/user_service.dart';
@@ -185,6 +188,85 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Login'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('MaterialApp.router production builder handles all back paths',
+      (tester) async {
+    final authProvider = AuthProvider.forTesting(user: _user());
+    final ticketProvider = TicketProvider(
+      ticketService: _TestTicketService(_ticket()),
+      localCache: const NoopLocalCache(),
+    );
+    final notificationProvider = NotificationProvider(
+      authProvider: authProvider,
+      notificationService: _TestNotificationService(),
+    );
+    final router = createAppRouter(authProvider);
+    var exitCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'SystemNavigator.pop') exitCalls++;
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null);
+      notificationProvider.dispose();
+      authProvider.dispose();
+      ticketProvider.dispose();
+      router.dispose();
+    });
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthProvider>.value(value: authProvider),
+          ChangeNotifierProvider<TicketProvider>.value(value: ticketProvider),
+          ChangeNotifierProvider<NotificationProvider>.value(
+            value: notificationProvider,
+          ),
+        ],
+        child: MaterialApp.router(
+          theme: AppTheme.light,
+          routerConfig: router,
+          builder: (context, child) => AppBackHandler(
+            router: router,
+            child: child!,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('Tekan sekali lagi untuk keluar'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(exitCalls, 1);
+
+    router.go(AppRoutes.employeeTickets);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      AppRoutes.employeeHome,
+    );
+
+    router.go(AppRoutes.employeeTickets);
+    await tester.pumpAndSettle();
+    router.push('/employee/tickets/ticket-test');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      router.routeInformationProvider.value.uri.path,
+      AppRoutes.employeeTickets,
+    );
     expect(tester.takeException(), isNull);
   });
 

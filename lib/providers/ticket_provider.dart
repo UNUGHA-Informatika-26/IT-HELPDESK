@@ -69,8 +69,16 @@ class TicketProvider extends ChangeNotifier {
 
   Future<void> activateUser(AppUser user) async {
     _activate(user.uid);
-    await _cache.saveProfile(user);
-    _counts = await _cache.getCounts(user.uid) ?? _counts;
+    try {
+      await _cache.saveProfile(user);
+    } on Object catch (error, stackTrace) {
+      debugPrint('Failed to cache user profile: $error\n$stackTrace');
+    }
+    try {
+      _counts = await _cache.getCounts(user.uid) ?? _counts;
+    } on Object catch (error, stackTrace) {
+      debugPrint('Failed to load cached ticket counts: $error\n$stackTrace');
+    }
     if (_networkAvailable) await syncOutbox(uid: user.uid);
     notifyListeners();
   }
@@ -110,7 +118,8 @@ class TicketProvider extends ChangeNotifier {
     _ticketEvents.remove(uid)?.close();
     _serverTickets.remove(uid);
     _recentlySent.remove(uid);
-    for (final key in _sentTimers.keys.where((key) => key.startsWith('$uid:')).toList()) {
+    for (final key
+        in _sentTimers.keys.where((key) => key.startsWith('$uid:')).toList()) {
       _sentTimers.remove(key)?.cancel();
     }
     if (_activeUid == uid) {

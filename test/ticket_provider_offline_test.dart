@@ -74,6 +74,37 @@ class _FakeTicketService extends TicketService {
   Future<Ticket?> getTicket(String ticketId) async => serverTicket;
 }
 
+class _FailingProfileLocalCache extends SqliteLocalCache {
+  _FailingProfileLocalCache({
+    required Future<Database> Function() openDatabase,
+  }) : super(openDatabase: openDatabase);
+
+  @override
+  Future<void> saveProfile(AppUser user) async {
+    throw StateError('Profile cache unavailable');
+  }
+}
+
+class _SyncTrackingTicketProvider extends TicketProvider {
+  _SyncTrackingTicketProvider({
+    required TicketService ticketService,
+    required SqliteLocalCache localCache,
+  }) : super(
+          ticketService: ticketService,
+          localCache: localCache,
+          haptic: _noHaptic,
+        );
+
+  var syncCalls = 0;
+
+  static Future<void> _noHaptic() async {}
+
+  @override
+  Future<void> syncOutbox({String? uid}) async {
+    syncCalls++;
+  }
+}
+
 void main() {
   late Database database;
   late SqliteLocalCache cache;
@@ -113,6 +144,21 @@ void main() {
     expect(queue.single.action, OutboxActionType.create);
     expect(tickets.single.syncStatus, TicketSyncStatus.pending);
     expect(service.sentIds, isEmpty);
+  });
+
+  test('activateUser continues to sync when saving the profile fails',
+      () async {
+    final failingProvider = _SyncTrackingTicketProvider(
+      ticketService: service,
+      localCache: _FailingProfileLocalCache(
+        openDatabase: () async => database,
+      ),
+    );
+    addTearDown(failingProvider.dispose);
+
+    await failingProvider.activateUser(_user);
+
+    expect(failingProvider.syncCalls, 1);
   });
 
   test('online transition sends queued work and removes it from the outbox',
